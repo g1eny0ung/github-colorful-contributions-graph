@@ -34,6 +34,15 @@ jobs:
             exit 1
           fi
 
+          cat >> "$RUNNER_TEMP/release-notes.md" <<'EOF'
+
+          ### Downloads
+
+          - Chrome: Download the Chrome ZIP from the assets below.
+          - Firefox: [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/github-colorful-contributions/).
+          - Edge: [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/ajfnndhaojedppnajhhdakkechomfafp).
+          EOF
+
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -42,15 +51,12 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Package browser extensions
-        run: bun run zip:all
+      - name: Package the Chrome extension
+        run: bun run zip
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v3
         with:
           body_path: ${{ runner.temp }}/release-notes.md
           fail_on_unmatched_files: true
-          files: |
-            dist/*-chrome.zip
-            dist/*-firefox.zip
-            dist/*-edge.zip
+          files: dist/*-chrome.zip
