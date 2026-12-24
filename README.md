@@ -14,7 +14,7 @@ Go to <https://products.g1en.site/github-colorful-contributions> to install GitH
 
 > [!NOTE]
 >
-> Isometric Contributions draws its own chart. When it redraws as you return to the tab, GitHub Colorful Contributions reapplies your selected palette once.
+> With Isometric Contributions 2, the interactive chart and statistics follow your selected palette. Hovering over a day or statistic still uses the original blue highlight.
 
 ## License
 

@@ -79,9 +79,8 @@ var contributionCellSelector =
   '.js-yearly-contributions .js-calendar-graph-table tbody td.ContributionCalendar-day[data-level]'
 var contributionCell
 var contributionObserver
-var isoIntervalId
 var isoRestoreId
-var isoFills
+var calendar
 var isoCanvasFills = isoCanvasFills || new WeakMap()
 var maxTries = 5
 var tries = 0
@@ -130,13 +129,24 @@ function observeContributionUpdates() {
 
   contributionObserver = new MutationObserver((records) => {
     if (contributionCell.isConnected) {
+      // Both versions insert their wrapper directly before the calendar.
+      if (
+        calendar?.graph.isConnected &&
+        records.some(
+          (record) =>
+            record.nextSibling === calendar.graph &&
+            record.addedNodes.length > 0,
+        )
+      ) {
+        paintCalendar()
+      }
       return
     }
     if (records.some((record) => record.addedNodes.length > 0)) {
       main()
     }
   })
-  document.addEventListener('visibilitychange', restoreIsometricColors)
+  document.addEventListener('visibilitychange', restoreLegacyIsometricColors)
   contributionObserver.observe(document.documentElement, {
     childList: true,
     subtree: true,
@@ -181,33 +191,12 @@ function initMediaListener() {
 }
 
 function run(originFills, definedFills) {
-  // calendar
-  const weeks = Array(53)
-    .fill()
-    .map((_, i) => i)
-    .map((i) =>
-      document.querySelectorAll(
-        `.js-calendar-graph-table tbody td.ContributionCalendar-day[data-ix="${i}"]`,
-      ),
-    )
-  if (weeks.length === 0) {
+  const graph = contributionCell.closest('.js-calendar-graph')
+  if (!graph) {
     return
   }
-  weeks.forEach(function (week) {
-    var rects = Array.prototype.slice.call(week)
-
-    rects.forEach(function (rect) {
-      const level = rect.getAttribute('data-level')
-
-      rect.style.backgroundColor = definedFills[parseInt(level, 10)]
-    })
-  })
-
-  // legends
-  var legends = document.querySelectorAll('.js-calendar-graph .float-right div')
-  Array.prototype.slice.call(legends).map(function (t, i) {
-    t.style.backgroundColor = definedFills[i]
-  })
+  calendar = { graph, originFills, definedFills }
+  paintCalendar()
 
   // progress
   var progressSpans = document.querySelectorAll(
@@ -244,53 +233,77 @@ function run(originFills, definedFills) {
       }
     })
   }
+}
 
-  clearInterval(isoIntervalId)
-  isoFills = { cell: contributionCell, originFills, definedFills }
-  let attempts = 0
-  isoIntervalId = setInterval(() => {
-    if (
-      !isoFills.cell.isConnected ||
-      paintIsometricColors() ||
-      ++attempts === 10
-    ) {
-      clearInterval(isoIntervalId)
+function paintCalendar() {
+  const { graph, definedFills } = calendar
+  const sibling = graph.previousElementSibling
+  const wrapper = sibling?.matches('.ic-contributions-wrapper') ? sibling : null
+  const interactive = wrapper?.querySelector('.ic-stats')
+
+  // Keep native fills for the legacy pixel mapping. Clear our inline backgrounds
+  // if the interactive chart mounted later so its hover styles can take effect.
+  if (!interactive || calendar.inlineColors) {
+    graph
+      .querySelectorAll('.ContributionCalendar-day[data-level]')
+      .forEach((day) => {
+        day.style.backgroundColor = interactive
+          ? ''
+          : definedFills[day.dataset.level]
+      })
+    calendar.inlineColors = !interactive
+  }
+
+  if (interactive) {
+    // Isometric Contributions 2 caches the computed fill of each day. GitHub
+    // uses these variables for both fill and background, including the legend.
+    definedFills.forEach((color, level) => {
+      graph.style.setProperty(`--contribution-default-bgColor-${level}`, color)
+    })
+    wrapper.style.setProperty('--fgColor-success', definedFills[4])
+
+    // Ask its theme observer to refresh the cached colors without changing the
+    // theme, recreating the chart or losing the current camera position.
+    const root = document.documentElement
+    const mode = root.getAttribute('data-color-mode')
+    if (mode !== null) {
+      root.setAttribute('data-color-mode', mode)
     }
-  }, 500)
+    return
+  }
+
+  calendar.legacyWrapper = wrapper
+  paintLegacyIsometricColors()
 }
 
-function restoreIsometricColors() {
+function restoreLegacyIsometricColors() {
   clearTimeout(isoRestoreId)
-  if (document.visibilityState === 'visible') {
-    isoRestoreId = setTimeout(() => {
-      if (paintIsometricColors()) {
-        clearInterval(isoIntervalId)
-      }
-    }, 100)
+  if (
+    document.visibilityState === 'visible' &&
+    calendar?.legacyWrapper?.isConnected
+  ) {
+    isoRestoreId = setTimeout(paintLegacyIsometricColors, 100)
   }
 }
 
-function paintIsometricColors() {
-  if (!isoFills?.cell.isConnected) {
-    return false
+function paintLegacyIsometricColors() {
+  if (!calendar?.legacyWrapper?.isConnected) {
+    return
   }
 
-  const canvas = document.querySelector('canvas#isometric-contributions')
-  const stats = document.querySelectorAll(
-    '.ic-contributions-wrapper .color-fg-success',
-  )
-  if (!canvas || !stats.length) {
-    return false
-  }
-
-  const { originFills, definedFills } = isoFills
-  if (!changeIsoColors(canvas, originFills, definedFills)) {
-    return false
+  const { legacyWrapper: wrapper, originFills, definedFills } = calendar
+  const canvas = wrapper.querySelector('canvas#isometric-contributions')
+  const stats = wrapper.querySelectorAll('.color-fg-success')
+  if (
+    !canvas ||
+    !stats.length ||
+    !changeIsoColors(canvas, originFills, definedFills)
+  ) {
+    return
   }
   stats.forEach((span) => {
     span.style.setProperty('color', definedFills[4], 'important')
   })
-  return true
 }
 
 function changeIsoColors(canvas, originFills, definedFills) {
@@ -298,7 +311,9 @@ function changeIsoColors(canvas, originFills, definedFills) {
   const readbackCanvas = document.createElement('canvas')
   readbackCanvas.width = canvas.width
   readbackCanvas.height = canvas.height
-  const readbackCtx = readbackCanvas.getContext('2d', { willReadFrequently: true })
+  const readbackCtx = readbackCanvas.getContext('2d', {
+    willReadFrequently: true,
+  })
   readbackCtx.drawImage(canvas, 0, 0)
   const imageData = readbackCtx.getImageData(0, 0, canvas.width, canvas.height)
   const { data } = imageData
