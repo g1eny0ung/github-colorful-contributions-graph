@@ -7,11 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.3.1] - 2026-12-24
+
+### Fixed
+
+- Apply the selected palette to the interactive 3D graph and statistics in Isometric Contributions 2.
+
 ## [6.3.0] - 2026-11-14
 
 ### Added
 
-- Publish Chrome, Firefox, and Edge extension ZIPs with each tagged GitHub release.
+- Publish a Chrome extension ZIP with each tagged GitHub release.
 
 ### Fixed
 
